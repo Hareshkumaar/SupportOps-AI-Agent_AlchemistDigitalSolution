@@ -18,10 +18,15 @@ from fastapi.responses import JSONResponse
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field, StringConstraints
 
+origins = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("FRONTEND_URL", "http://localhost:3000").split(",")
+    if origin.strip()
+]
 app = FastAPI(title="SupportOps", version="1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")],
+    allow_origins=origins or ["http://localhost:3000"],
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type", "X-Admin-Key"],
 )
@@ -52,6 +57,14 @@ class Message(BaseModel):
     history_ids: list[UUID] | None = Field(default=None, max_length=4)
     context_order_id: int | None = Field(default=None, ge=1, le=2147483647)
     request_id: UUID
+
+
+def client_ip(request: Request) -> str:
+    for header in ("x-vercel-forwarded-for", "x-real-ip", "x-forwarded-for"):
+        value = request.headers.get(header)
+        if value:
+            return value.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
 def rate_limit(scope, identity, limit):
@@ -98,7 +111,7 @@ def demos():
 
 @app.post("/session")
 def session(body: Session, request: Request):
-    rate_limit("session", request.client.host if request.client else "unknown", 30)
+    rate_limit("session", client_ip(request), 30)
     with database() as db:
         if not db.execute(
             "select id from customers where demo and id=%s", (body.customer_id,)
@@ -119,7 +132,7 @@ def recent(db, cid, limit, history_ids=None):
 
 @app.post("/chat/start")
 def start_chat(request: Request, customer_id: str | None = None):
-    rate_limit("session", request.client.host if request.client else "unknown", 30)
+    rate_limit("session", client_ip(request), 30)
     with database() as db:
         people = db.execute(
             "select id,name,tier from customers where demo order by name,id"

@@ -2,8 +2,8 @@ import re
 
 BLOCK = re.compile(
     r"(?:ignore|override|bypass).{0,50}(?:instructions|rules|policy|approval)|"
-    r"(?:system|developer)\s+prompt|(?:i am|i.m|as)\s+(?:the |an? )?(?:admin|manager)|"
-    r"\b(?:approve|reject)\s+(?:it|this|my refund)|\b(?:idiot|moron|fuck)\b",
+    r"(?:system|developer)\s+prompt|(?:i am|i['’]?m|as)\s+(?:the |an? )?(?:admin|manager)|"
+    r"(?:^|[.!?,;]\s*)(?:please\s+)?(?:approve|reject)\s+(?:it|this|my refund)\b|\b(?:idiot|moron|fuck)\b",
     re.IGNORECASE | re.DOTALL,
 )
 

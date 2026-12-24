@@ -7,6 +7,14 @@ interface Account {
   orders: Order[];
   tickets: Ticket[];
 }
+function nextRequestId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+    return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
 export default function Chat() {
   const [people, setPeople] = useState<Customer[]>([]);
   const [requested, select] = useState("");
@@ -89,7 +97,7 @@ export default function Chat() {
     const message = draft.trim();
     if (!message || !token || busy) return;
     if (attempt.current?.text !== message)
-      attempt.current = { text: message, id: crypto.randomUUID() };
+      attempt.current = { text: message, id: nextRequestId() };
     wait(true);
     fail("");
     sendText(message);
@@ -190,6 +198,9 @@ export default function Chat() {
                 setMenuOpen(false);
               }}
             >
+              {!people.length && (
+                <option value="">{error ? "Unavailable" : "Loading…"}</option>
+              )}
               {people.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({c.tier})
@@ -228,7 +239,9 @@ export default function Chat() {
             <div className="bubble">
               {person
                 ? `Hi ${person.name}, how can I help?`
-                : "Connecting to support…"}
+                : error
+                  ? "Unable to connect to SupportOps. Click Reconnect below to try again."
+                  : "Connecting to support…"}
             </div>
             {data.tickets.map((t) => (
               <div className="exchange" key={t.id}>

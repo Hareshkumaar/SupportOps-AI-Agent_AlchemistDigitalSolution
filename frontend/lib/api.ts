@@ -12,10 +12,27 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...init.headers,
     },
   });
-  const data = await response.json();
-  if (!response.ok)
-    throw new Error(data.detail || "Request failed. Please try again.");
-  return data;
+  const text = await response.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const detail =
+      data && typeof data === "object" && "detail" in data
+        ? String((data as { detail?: unknown }).detail || "")
+        : "";
+    throw new Error(
+      detail ||
+        (response.status === 404
+          ? "API endpoint not found. Verify NEXT_PUBLIC_API_URL."
+          : "Request failed. Please try again."),
+    );
+  }
+  if (data === null) throw new Error("Unexpected response from SupportOps.");
+  return data as T;
 }
 export interface Customer {
   id: string;

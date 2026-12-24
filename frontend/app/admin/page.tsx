@@ -56,10 +56,14 @@ export default function Admin() {
         const headers = { "X-Admin-Key": key };
         if (tab === "Approvals") {
           const rows = await api<Approval[]>("/approvals", { headers });
-          if (live) setQueue(rows);
+          if (live) {
+            fail("");
+            setQueue(rows);
+          }
         } else {
           const rows = await api<Ticket[]>("/tickets", { headers });
           if (live) {
+            fail("");
             setTickets(rows);
             setLoadingTickets(false);
             select((s) =>

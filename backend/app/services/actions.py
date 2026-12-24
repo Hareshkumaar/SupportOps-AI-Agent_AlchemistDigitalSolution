@@ -10,6 +10,19 @@ from .rules import decide
 
 UNAVAILABLE = "I could not find that order in your account."
 
+_REFUND_BOILERPLATE = frozenset(
+    [
+        "a", "an", "the", "i", "my", "me", "please", "want", "need", "would",
+        "like", "to", "get", "request", "requested", "by", "customer", "full",
+        "partial", "refund", "reason", "for", "of", "on", "order", "dollars",
+        "amount", "payment", "money", "back", "this",
+    ]
+)
+
+
+def _reason_tokens(text: str) -> set[str]:
+    return set(re.findall(r"[^\W\d_]+", text.casefold())) - _REFUND_BOILERPLATE
+
 
 def order_rows(db, cid, oid=None):
     return db.execute(
@@ -211,15 +224,15 @@ def dispatch(db, ticket, cid, tool, args, approved=False, message=""):
                 "Customer reported non-receipt of a delivered order.",
             )
         supplied = args.get("reason", "").strip()
+        reason_words = _reason_tokens(supplied)
+        message_words = _reason_tokens(message)
         if not approved and (
-            not (
-                set(re.findall(r"[^\W\d_]+", supplied.casefold()))
-                - set(
-                    "a an the i my me please want need would like to get request requested by customer full partial refund for of on order dollars amount payment money back this".split()
-                )
-            )
+            not reason_words
             or supplied.lower() == "requested by customer"
-            or supplied.casefold() not in message.casefold()
+            or (
+                supplied.casefold() not in message.casefold()
+                and not (reason_words & message_words)
+            )
         ):
             reply = f"What is your reason for requesting a refund for order #{oid}? Reply with “Reason: …”."
             log(
