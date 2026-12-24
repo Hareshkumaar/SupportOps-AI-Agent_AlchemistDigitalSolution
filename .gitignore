@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+.deepeval/
+node_modules/
+.next/
+.vercel/
+*.tsbuildinfo
+.ruff_cache/
