@@ -98,8 +98,10 @@ Set credentials in each platform's environment settings (never commit `.env`). B
 
 ## Screenshots
 
+![Landing page](docs/screenshots/landing.png)
+
 ![Customer chat and order sidebar](docs/screenshots/chat.png)
 
 ![Manager approval queue](docs/screenshots/approvals.png)
 
-![Ticket trace with the manager decision](docs/screenshots/trace.png)
+![Ticket trace with tool calls](docs/screenshots/trace.png)
