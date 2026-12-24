@@ -2,12 +2,12 @@
 
 Customer chat reads live order records, changes pending orders, records simulated refunds and hands risky requests to a manager. A reviewer can see the exact action, approve or reject it, and inspect every tool receipt on the ticket.
 
-| Screen | Local URL |
-| --- | --- |
-| Customer chat | [localhost:3000/chat](http://localhost:3000/chat) |
-| Landing page | [localhost:3000](http://localhost:3000) |
-| Manager login, approvals and ticket traces | [localhost:3000/admin](http://localhost:3000/admin) |
-| Interactive REST API | [localhost:8100/docs](http://localhost:8100/docs) |
+| Screen | Local URL | Live URL |
+| --- | --- | --- |
+| Customer chat | [localhost:3000/chat](http://localhost:3000/chat) | [support-ops-ai-agent-alchemist-digi.vercel.app/chat](https://support-ops-ai-agent-alchemist-digi.vercel.app/chat) |
+| Landing page | [localhost:3000](http://localhost:3000) | [support-ops-ai-agent-alchemist-digi.vercel.app](https://support-ops-ai-agent-alchemist-digi.vercel.app) |
+| Manager login, approvals and ticket traces | [localhost:3000/admin](http://localhost:3000/admin) | [support-ops-ai-agent-alchemist-digi.vercel.app/admin](https://support-ops-ai-agent-alchemist-digi.vercel.app/admin) |
+| Interactive REST API | [localhost:8100/docs](http://localhost:8100/docs) | [supportops-ai-agentalchemistdigitalsolution-production.up.railway.app/docs](https://supportops-ai-agentalchemistdigitalsolution-production.up.railway.app/docs) |
 
 ## Run locally
 
@@ -83,16 +83,18 @@ python -m pytest -q
 
 The suite covers session and admin roles, ownership, delivery and amount boundaries, duplicate approvals, concurrent execution, stale approvals, retry safety, rate limits, injection filtering and provider failure. Twelve DeepEval cases compare the actual tool sequence, final reply, supporting receipts and policy outcome. The default suite uses demo mode and a separate simulated Gemini transport test. To evaluate a configured live Gemini model, run `EVAL_AGENT_MODE=gemini python -m pytest tests/test_evaluations.py -q`.
 
-## Vercel deployment
+## Deployment (Railway backend + Vercel frontend)
 
-Import the same repository as two projects. Set the frontend root to `frontend` with the Next.js preset and the backend root to `backend` with Python 3.12. The FastAPI entry point is `index.py`. Apply the schema and seed the intended Supabase project before testing.
+The FastAPI backend runs on **Railway** and the Next.js frontend runs on **Vercel**, backed by **Supabase** PostgreSQL. Apply `supabase/schema.sql` and run `supabase/seed.py` (or `supabase/seed.sql`) against your Supabase project before deploying.
 
-| Project | Configuration |
-| --- | --- |
-| Backend | `DATABASE_URL` (Supabase transaction pooler with TLS), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_API_KEY`, `SESSION_SECRET`, `AGENT_MODE=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `FRONTEND_URL` |
-| Frontend | `NEXT_PUBLIC_API_URL` pointing to the backend HTTPS origin |
+| Service | Host | Root Directory | Setup & Environment Variables | Live URL |
+| --- | --- | --- | --- | --- |
+| Backend (FastAPI) | Railway | `/backend` | Start command: `uvicorn index:app --host 0.0.0.0 --port 8080` (with public networking targeting port `8080`). Variables: `DATABASE_URL` (Supabase transaction pooler on port `6543`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_API_KEY`, `SESSION_SECRET`, `AGENT_MODE=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `FRONTEND_URL` (`https://support-ops-ai-agent-alchemist-digi.vercel.app`). | [supportops-ai-agentalchemistdigitalsolution-production.up.railway.app/health](https://supportops-ai-agentalchemistdigitalsolution-production.up.railway.app/health) |
+| Frontend (Next.js) | Vercel | `frontend` | Application Preset: `Next.js`. Variable (Config): `NEXT_PUBLIC_API_URL` (`https://supportops-ai-agentalchemistdigitalsolution-production.up.railway.app`). | [support-ops-ai-agent-alchemist-digi.vercel.app](https://support-ops-ai-agent-alchemist-digi.vercel.app) |
 
-Set credentials in the deployment service's environment settings. Rebuild the frontend after setting the backend origin. Public deployment URLs are pending.
+Set credentials in each platform's environment settings (never commit `.env`). Because `NEXT_PUBLIC_API_URL` is embedded at build time, trigger a fresh Vercel deploy without build cache whenever the backend origin changes.
+
+*(If deploying the backend to Vercel instead, [backend/vercel.json](backend/vercel.json) configures `index.py` for the FastAPI preset.)*
 
 ## Screenshots
 
