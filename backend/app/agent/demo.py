@@ -87,7 +87,10 @@ def demo_call(message):
     ):
         return "lookup_order", args
     if re.search(
-        r"\b(?:is|was|has)\s+(?:it|this|that|order\s*#?\d+|#\d+)\s+(?:been\s+)?escalated\b",
+        r"\b(?:is|was|has)\s+(?:it|this|that|order\s*#?\d+|#\d+)\s+(?:been\s+)?escalated\b"
+        r"|\brefund\b.{0,20}\b(?:status|update|issued|processed|approved)\b"
+        r"|\bstatus of (?:my )?refund\b"
+        r"|\b(?:was|has|is)\s+(?:it|my refund|order\s*#?\d+|#\d+)\s+(?:been\s+)?refunded\b",
         message,
         re.IGNORECASE,
     ):

@@ -181,18 +181,37 @@ def dispatch(db, ticket, cid, tool, args, approved=False, message=""):
                 else "Your support ticket"
             )
             reply = f"{subject} is with our support team (ticket {ticket_ref})."
-        elif oid is not None:
-            reply = f"Order #{oid} does not have an open human escalation (latest ticket {ticket_ref}: {row['status']})."
-        else:
-            reply = f"There is no open human escalation on your latest ticket ({ticket_ref}, status: {row['status']})."
+            if pending_refund:
+                reply += " A refund request is waiting for manager approval. No money has been refunded yet."
+            elif refund_total > 0:
+                reply += f" A refund of ${refund_total:.2f} has been issued."
+            elif requested_refund:
+                reply += " A refund has been requested, but no money has been refunded yet."
+            else:
+                reply += " No refund has been requested or issued yet. I don't have a time for an update. Would you like to request a refund?"
+            return outcome("resolved", reply)
         if pending_refund:
-            reply += " A refund request is waiting for manager approval. No money has been refunded yet."
+            reply = (
+                f"A refund request for order #{order_id} is waiting for manager approval. No money has been refunded yet."
+                if order_id is not None
+                else "A refund request is waiting for manager approval. No money has been refunded yet."
+            )
         elif refund_total > 0:
-            reply += f" A refund of ${refund_total:.2f} has been issued."
+            reply = (
+                f"A refund of ${refund_total:.2f} for order #{order_id} has already been issued."
+                if order_id is not None
+                else f"A refund of ${refund_total:.2f} has already been issued."
+            )
         elif requested_refund:
-            reply += " A refund has been requested, but no money has been refunded yet."
-        elif row["open_escalation"]:
-            reply += " No refund has been requested or issued yet. I don't have a time for an update. Would you like to request a refund?"
+            reply = (
+                f"A refund for order #{order_id} has been requested, but no money has been refunded yet."
+                if order_id is not None
+                else "A refund has been requested, but no money has been refunded yet."
+            )
+        elif oid is not None:
+            reply = f"Order #{oid} does not have an open human escalation."
+        else:
+            reply = "There is no open human escalation for your account."
         return outcome("resolved", reply)
 
     order = db.execute(
@@ -314,6 +333,11 @@ def dispatch(db, ticket, cid, tool, args, approved=False, message=""):
         reason,
     )
     if result == "deny":
+        if tool == "issue_refund" and refunded >= order["amount"]:
+            return outcome(
+                "refused",
+                f"Order #{oid} has already been refunded in full, so no further refund is possible.",
+            )
         return outcome("refused", reason)
     if tool == "issue_refund":
         db.execute(

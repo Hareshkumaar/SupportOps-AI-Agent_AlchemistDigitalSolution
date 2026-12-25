@@ -285,3 +285,29 @@ def test_conversation_rules_end_to_end(client):
     assert unclear["status"] == "resolved" and (
         "clarify" in unclear["reply"].lower() or "mean" in unclear["reply"].lower()
     )
+
+
+def test_refund_status_and_full_refund_wording(client):
+    # Maya #1005 ($50.00): request -> approve -> status question -> second refund request.
+    req = ask(client, "maya", "Refund order #1005, item is broken")
+    assert req["status"] == "pending approval"
+    approval = client.get("/approvals", headers=admin()).json()[0]
+    assert (
+        client.post(f"/approvals/{approval['id']}/approve", headers=admin()).status_code
+        == 200
+    )
+
+    status = ask(client, "maya", "What is the status of my refund for order #1005?")
+    assert (
+        status["reply"]
+        == "A refund of $50.00 for order #1005 has already been issued."
+    )
+    assert "escalation" not in status["reply"].lower()
+    assert "ticket" not in status["reply"].lower()
+
+    second = ask(client, "maya", "Refund order #1005, item is broken")
+    assert second["status"] == "refused"
+    assert (
+        second["reply"]
+        == "Order #1005 has already been refunded in full, so no further refund is possible."
+    )
