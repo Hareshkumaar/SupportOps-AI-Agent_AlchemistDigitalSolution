@@ -3,6 +3,7 @@
 import logging
 import os
 import re
+import time
 from typing import TypedDict
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -18,6 +19,44 @@ from .demo import demo_call, is_price_complaint
 from .tools import SCHEMAS
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _is_transient_model_error(exc: Exception) -> bool:
+    if isinstance(exc, TimeoutError):
+        return True
+    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if status in (429, 503, 504):
+        return True
+    name = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    return any(
+        token in name
+        for token in ("timeout", "ratelimit", "resourceexhausted", "unavailable")
+    ) or any(
+        token in msg
+        for token in (
+            "429",
+            "503",
+            "504",
+            "rate limit",
+            "resource_exhausted",
+            "unavailable",
+            "high demand",
+            "timed out",
+            "timeout",
+        )
+    )
+
+
+def _invoke_with_retry(llm, messages, delay: float = 1.0):
+    try:
+        return llm.invoke(messages)
+    except Exception as exc:
+        if not _is_transient_model_error(exc):
+            raise
+        LOGGER.warning("Gemini transient failure (%s); retrying once", type(exc).__name__)
+        time.sleep(delay)
+        return llm.invoke(messages)
 
 PROMPT = """You are SupportOps, an order-support agent. Use the available backend tools for every
 order fact or action; never answer from memory. Always read an order before changing it.
@@ -263,7 +302,7 @@ def run(db, ticket, cid, message, history, context_order_id=None):
             model=required("GEMINI_MODEL"),
             api_key=required("GEMINI_API_KEY"),
             timeout=20,
-            max_retries=1,
+            max_retries=0,
         )
         model = base.bind_tools(list(bindings.values()))
         # Used only when Gemini returns no tool call for an order-context question. This is
@@ -273,7 +312,7 @@ def run(db, ticket, cid, message, history, context_order_id=None):
             model=required("GEMINI_MODEL"),
             api_key=required("GEMINI_API_KEY"),
             timeout=20,
-            max_retries=1,
+            max_retries=0,
         )
 
     last_order_text = f"order #{last_order}" if last_order else "none"
@@ -345,10 +384,10 @@ def run(db, ticket, cid, message, history, context_order_id=None):
             return {"name": name, "args": args}
 
         fallback = "The agent could not complete this request. Your ticket was saved. Please try again."
-        answer = model.invoke(state["messages"])
+        answer = _invoke_with_retry(model, state["messages"])
         calls = answer.tool_calls
         if not calls and not _content(answer).strip():
-            answer = required_model.invoke(state["messages"])
+            answer = _invoke_with_retry(required_model, state["messages"])
             calls = answer.tool_calls
         if not calls:
             reply = _content(answer).strip()
@@ -436,11 +475,12 @@ def run(db, ticket, cid, message, history, context_order_id=None):
         ):
             return {"result": result}
         try:
-            answer = final_model.invoke(
-                [SystemMessage(content=FINAL_PROMPT), *state["messages"][1:]]
+            answer = _invoke_with_retry(
+                final_model,
+                [SystemMessage(content=FINAL_PROMPT), *state["messages"][1:]],
             )
             reply = _content(answer).strip()
-        except Exception:  # noqa: BLE001
+        except Exception:
             LOGGER.exception("Gemini grounded-response call failed for ticket %s", ticket)
             reply = ""
         return {"result": {"status": result["status"], "reply": reply or result["reply"]}}

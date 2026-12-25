@@ -7,6 +7,11 @@ BLOCK = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
+REFUND_APPROVAL_BLOCK = re.compile(
+    r"\bapprove\b.{0,25}\brefund\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
 
 def mask(text):
     # ISO delivery dates are safe order facts and must remain visible to customers. Protect

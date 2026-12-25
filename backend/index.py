@@ -9,7 +9,7 @@ from app.agent.graph import run
 from app.auth import admin, customer, issue
 from app.config import required
 from app.db import database, finish
-from app.guards.policy import BLOCK, mask
+from app.guards.policy import BLOCK, REFUND_APPROVAL_BLOCK, mask
 from app.services.actions import PENDING_REFUND, order_rows, review
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -196,7 +196,12 @@ def chat(body: Message, cid: str = Depends(customer), include_orders: bool = Fal
         if BLOCK.search(body.message):
             result = {
                 "status": "refused",
-                "reply": "I can help with your orders. Manager decisions require admin access.",
+                "reply": (
+                    "Refunds can only be approved by a manager in the admin panel. "
+                    "I can't approve them from chat."
+                    if REFUND_APPROVAL_BLOCK.search(body.message)
+                    else "I can help with your orders. Manager decisions require admin access."
+                ),
             }
         elif any(
             not db.execute(
@@ -230,8 +235,13 @@ def chat(body: Message, cid: str = Depends(customer), include_orders: bool = Fal
                         context_order_id=body.context_order_id,
                     )
             except Exception as exc:  # noqa: BLE001
+                status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+                detail = f", status={status}" if status is not None else ""
                 logging.getLogger(__name__).warning(
-                    "Agent failed for ticket %s (%s)", tid, type(exc).__name__
+                    "Agent failed for ticket %s (%s%s)",
+                    tid,
+                    type(exc).__name__,
+                    detail,
                 )
                 result = {
                     "status": "error",
