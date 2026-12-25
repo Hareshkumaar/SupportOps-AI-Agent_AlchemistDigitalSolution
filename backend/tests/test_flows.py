@@ -240,3 +240,42 @@ def test_payment_wording(client):
     assert (
         "Earlier refunds: $5.00." in ask(client, "sara", "Track order #1006")["reply"]
     )
+
+
+def test_conversation_rules_end_to_end(client):
+    # 1. Open escalation on #1003 only blocks duplicate for #1003, not #1001 or other answers.
+    assert ask(client, "ali", "Escalate order #1003")["status"] == "escalated"
+    assert ask(client, "ali", "Escalate order #1003")["status"] == "refused"
+    assert ask(client, "ali", "Escalate order #1001")["status"] == "escalated"
+
+    # 2. Follow-up "Why was it cancelled?" after #1002 refers to #1002 (no reason vs stored reason).
+    assert ask(client, "ali", "Cancel order #1002")["status"] == "resolved"
+    no_reason = ask(client, "ali", "Why was it cancelled?")
+    assert "#1002" in no_reason["reply"] and "none recorded" in no_reason["reply"].lower()
+
+    assert ask(client, "maya", "Cancel order #1012, ordered wrong adapter")["status"] == "resolved"
+    with_reason = ask(client, "maya", "Why was it cancelled?")
+    assert "#1012" in with_reason["reply"] and "ordered wrong adapter" in with_reason["reply"]
+
+    # 3. Never escalate after the customer says no.
+    omar_cancel = ask(client, "omar", "Cancel order #1004")
+    assert omar_cancel["status"] == "refused"
+    omar_no = ask(client, "omar", "No, don't escalate")
+    assert omar_no["status"] == "resolved"
+    with database() as db:
+        assert not db.execute(
+            "select 1 from escalations where order_id=1004"
+        ).fetchone()
+
+    # 4. Price complaint reports recorded price, states limits, offers escalation.
+    assert "60.00" in ask(client, "ali", "Track order #1003")["reply"]
+    price = ask(client, "ali", "But in mrket its price is 40$ why uh give expensive")
+    assert "$60.00" in price["reply"]
+    assert "compare market prices" in price["reply"].lower()
+    assert "escalat" in price["reply"].lower()
+
+    # 5. Unclear text asks what they mean without hitting open escalation refusal.
+    unclear = ask(client, "ali", "Transfet req")
+    assert unclear["status"] == "resolved" and (
+        "clarify" in unclear["reply"].lower() or "mean" in unclear["reply"].lower()
+    )

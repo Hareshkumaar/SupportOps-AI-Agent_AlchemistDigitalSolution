@@ -17,9 +17,9 @@ class Lookup(Arguments):
 
 
 class LatestTicket(Arguments):
-    """Read the customer's latest prior support ticket and its refund/escalation status."""
+    """Read the customer's latest support ticket or escalation status, optionally for a specific order."""
 
-    pass
+    order_id: PositiveInt | None = Field(default=None, le=2147483647)
 
 
 class OrderAction(Arguments):

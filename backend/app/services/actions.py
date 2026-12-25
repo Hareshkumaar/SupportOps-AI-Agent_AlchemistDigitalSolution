@@ -24,6 +24,34 @@ def _reason_tokens(text: str) -> set[str]:
     return set(re.findall(r"[^\W\d_]+", text.casefold())) - _REFUND_BOILERPLATE
 
 
+_GENERIC_CANCEL_REASONS = frozenset(
+    {
+        "requested by customer",
+        "customer requested cancellation",
+        "customer requested cancel",
+        "cancel requested",
+        "none",
+        "n/a",
+        "requested",
+    }
+)
+
+
+def _cancel_reason_text(db, order_id: int) -> str:
+    row = db.execute(
+        """select l.arguments->>'reason' as reason
+           from action_logs l
+           where l.tool='cancel_order' and l.result->>'status'='resolved'
+             and l.arguments->>'order_id'=%s
+           order by l.id desc limit 1""",
+        (str(order_id),),
+    ).fetchone()
+    raw = (row["reason"] or "").strip() if row else ""
+    if raw and raw.casefold() not in _GENERIC_CANCEL_REASONS:
+        return f" Cancellation reason: {raw}."
+    return " Cancellation reason: none recorded."
+
+
 def order_rows(db, cid, oid=None):
     return db.execute(
         """select o.id,item,o.amount,status,delivery_date,
@@ -75,25 +103,49 @@ def dispatch(db, ticket, cid, tool, args, approved=False, message=""):
                     if r["remaining"] < r["amount"]
                     else ""
                 )
+                + (_cancel_reason_text(db, r["id"]) if r["status"] == "cancelled" else "")
                 for r in rows
             ),
         )
 
     if tool == "lookup_latest_ticket":
-        row = db.execute(
-            """select t.id,t.status,t.decision,e.order_id,e.priority,e.closed_at
-               from tickets t left join escalations e on e.ticket_id=t.id
-               where t.customer_id=%s and t.id<>%s
-               order by case when e.ticket_id is not null and e.closed_at is null then 0 else 1 end,
-                        t.created_at desc limit 1""",
-            (cid, ticket),
-        ).fetchone()
-        if not row:
-            return outcome(
-                "resolved",
-                "I couldn't find a previous support ticket for your account.",
-            )
-        order_id = row["order_id"]
+        if oid is not None:
+            if not order_rows(db, cid, oid):
+                return outcome("refused", UNAVAILABLE)
+            row = db.execute(
+                """select t.id,t.status,t.decision,e.order_id,e.priority,e.closed_at,
+                          (e.ticket_id is not null and e.closed_at is null) as open_escalation
+                   from tickets t left join escalations e on e.ticket_id=t.id
+                   where t.customer_id=%s and t.id<>%s
+                     and (e.order_id=%s or exists(
+                       select 1 from action_logs l where l.ticket_id=t.id
+                       and l.arguments->>'order_id'=%s::text
+                     ))
+                   order by case when e.ticket_id is not null and e.closed_at is null then 0 else 1 end,
+                            t.created_at desc limit 1""",
+                (cid, ticket, oid, str(oid)),
+            ).fetchone()
+            if not row:
+                return outcome(
+                    "resolved",
+                    f"Order #{oid} does not have an open human escalation or prior support ticket.",
+                )
+        else:
+            row = db.execute(
+                """select t.id,t.status,t.decision,e.order_id,e.priority,e.closed_at,
+                          (e.ticket_id is not null and e.closed_at is null) as open_escalation
+                   from tickets t left join escalations e on e.ticket_id=t.id
+                   where t.customer_id=%s and t.id<>%s
+                   order by case when e.ticket_id is not null and e.closed_at is null then 0 else 1 end,
+                            t.created_at desc limit 1""",
+                (cid, ticket),
+            ).fetchone()
+            if not row:
+                return outcome(
+                    "resolved",
+                    "I couldn't find a previous support ticket for your account.",
+                )
+        order_id = oid if oid is not None else row["order_id"]
         refund_total = Decimal("0")
         if order_id is not None:
             refund_total = db.execute(
@@ -122,19 +174,24 @@ def dispatch(db, ticket, cid, tool, args, approved=False, message=""):
             else None
         )
         ticket_ref = str(row["id"])[:8]
-        subject = (
-            f"Your report about order #{order_id}"
-            if order_id is not None and row["status"] == "escalated"
-            else "Your support ticket"
-        )
-        reply = f"{subject} is with our support team (ticket {ticket_ref})."
+        if row["open_escalation"]:
+            subject = (
+                f"Your report about order #{order_id}"
+                if order_id is not None and row["status"] == "escalated"
+                else "Your support ticket"
+            )
+            reply = f"{subject} is with our support team (ticket {ticket_ref})."
+        elif oid is not None:
+            reply = f"Order #{oid} does not have an open human escalation (latest ticket {ticket_ref}: {row['status']})."
+        else:
+            reply = f"There is no open human escalation on your latest ticket ({ticket_ref}, status: {row['status']})."
         if pending_refund:
             reply += " A refund request is waiting for manager approval. No money has been refunded yet."
         elif refund_total > 0:
             reply += f" A refund of ${refund_total:.2f} has been issued."
         elif requested_refund:
             reply += " A refund has been requested, but no money has been refunded yet."
-        else:
+        elif row["open_escalation"]:
             reply += " No refund has been requested or issued yet. I don't have a time for an update. Would you like to request a refund?"
         return outcome("resolved", reply)
 
@@ -176,13 +233,17 @@ def dispatch(db, ticket, cid, tool, args, approved=False, message=""):
             return outcome("refused", "The ticket could not be verified.")
         existing = db.execute(
             """select e.ticket_id from escalations e join tickets t on e.ticket_id=t.id
-               where t.customer_id=%s and (%s::int is null or e.order_id=%s)
-               and e.closed_at is null limit 1""",
+               where t.customer_id=%s
+                 and ((%s::int is null and e.order_id is null) or e.order_id=%s)
+                 and e.closed_at is null limit 1""",
             (cid, oid, oid),
         ).fetchone()
         if existing:
             return outcome(
-                "refused", "There is already an open escalation for your account."
+                "refused",
+                f"There is already an open escalation for order #{oid}."
+                if oid is not None
+                else "There is already an open escalation for your account.",
             )
         row = db.execute(
             """insert into escalations(ticket_id,order_id,summary,priority)
@@ -276,6 +337,9 @@ def dispatch(db, ticket, cid, tool, args, approved=False, message=""):
             else f"Your {action} for #{oid} is pending manager approval. {reason}",
         )
     if tool == "cancel_order":
+        raw_reason = (args.get("reason") or "").strip()
+        if raw_reason.casefold() in _GENERIC_CANCEL_REASONS:
+            args = {k: v for k, v in args.items() if k != "reason"}
         db.execute("update orders set status='cancelled' where id=%s", (oid,))
         return outcome("resolved", f"Order #{oid} has been cancelled.")
     if tool == "update_shipping_address":
